@@ -135,6 +135,7 @@ ctx current                Show the current context
 ctx show [context]         Show context metadata and snapshot location
 ctx edit [context]         Edit context metadata
 ctx switch <context>       Enter a context and start monitoring
+ctx terminal [context]     Attach to a live context terminal (opt-in)
 ctx exit                   Checkpoint the active context and stop monitoring
 ctx service <context> <unit> Attach a systemd user service to a context
 ctx archive <context>      Checkpoint if active, then archive it
@@ -143,6 +144,43 @@ ctx delete <context>       Delete a context and its saved state
 ```
 
 `ctx new` asks only for a name when one is not provided. It does not ask which apps or folders belong to the context. The context learns its contents from the session itself.
+
+## Live KDE workspaces and terminals
+
+Enable either integration independently in the NixOS or Home Manager module:
+
+```nix
+programs.contextSwitcher = {
+  enable = true;
+  integrations.kde.workspaceSwitching = true;
+  integrations.terminal.enable = true;
+};
+```
+
+- `ctx switch <slug>` selects a KDE Plasma virtual desktop named `CTX: <slug>`,
+  creating it if needed. Open new apps there or use KDE's window menu to move
+  existing ones there once. Switching keeps them running in place. It works
+  through KWin's session bus, not through `wmctrl`. Do not rename the managed
+  desktop or reuse its reserved name for another workspace.
+- With both options enabled, CTX opens Konsole attached to the context's tmux
+  session if no client is attached. Once the window exists, switching back to
+  its desktop reveals the same window. Use `ctx terminal [context]` to reattach
+  explicitly from any terminal. The first session starts in the invoking
+  directory. Use `Ctrl-b d` to detach without ending its processes.
+- From SSH or outside Plasma, use `CTX_SKIP_KDE=1 ctx switch <slug>` to
+  switch the logical context without talking to KWin. `ctx terminal` works
+  without KDE. It uses tmux sessions named `ctx-<slug>` on a dedicated
+  `ctx-workspaces` server. Run `ctx terminal` outside unrelated tmux sessions.
+- CTX never closes windows or kills tmux sessions when switching, exiting,
+  archiving, or deleting a context. KDE desktops and tmux sessions are managed
+  separately; clean them up yourself only when done with their contents.
+  This is live switching, not restoration after logout or reboot. Existing
+  terminals not already running inside tmux are not adopted automatically.
+
+To smoke-test this on Plasma, create two disposable contexts. In the first,
+open an app and start `sleep 600` in the attached terminal. Switch away and
+back. The app and terminal should still be open, with no extra Konsole
+window, and the command should still be running.
 
 ## Extension architecture
 
@@ -365,7 +403,7 @@ From here, development should happen behind the import interface instead of chan
 Planned layers:
 
 1. Keep capture and restore logic behind adapters.
-2. Add first-class Firefox, Obsidian, VS Code, terminal, and KDE integrations.
+2. Expand application-specific capture and restart support; live KDE and tmux switching are opt-in today.
 3. Add module options for enabling individual integrations.
 4. Separate logical context metadata from machine-local application state.
 5. Add device identity to saved state.
@@ -387,6 +425,6 @@ programs.contextSwitcher = {
 };
 ```
 
-Future state capture can become richer behind those same switches. Planned additions include application-native restore adapters, device-aware state, terminals, and optional synchronization.
+Future state capture can become richer behind those same switches. Planned additions include application-native restart/restore adapters, device-aware state, and optional synchronization.
 
 The repository is now intended to be consumed as infrastructure, not copied into each machine configuration.

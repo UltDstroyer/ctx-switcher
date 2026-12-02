@@ -72,6 +72,18 @@ in
     windowPattern = ''code|codium|visual studio code'';
   };
 
+  workspace-kde = pkgs.writeShellApplication {
+    name = "ctx-workspace-kde";
+    runtimeInputs = [ pkgs.systemd pkgs.jq ];
+    text = builtins.readFile ./workspace-kde;
+  };
+
+  workspace-tmux = pkgs.writeShellApplication {
+    name = "ctx-workspace-tmux";
+    runtimeInputs = [ pkgs.tmux pkgs.coreutils pkgs.util-linux ];
+    text = builtins.readFile ./workspace-tmux;
+  };
+
   kde = mkCaptureAdapter {
     name = "kde";
     processPattern = ''kwin_wayland|kwin_x11|plasmashell'';

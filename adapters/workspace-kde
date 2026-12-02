@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# KWin's session-bus API covers both native Wayland and X11 desktops.
+kwin() {
+  local op="$1"
+  shift
+  busctl --user --timeout=3s --json=short "$op" \
+    org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager "$@"
+}
+
+current() {
+  kwin get-property current | jq -er 'select(.type == "s") | .data | strings | select(length > 0)'
+}
+
+find_desktop() {
+  jq -r --arg label "$1" '.data[] | select(.[2] == $label) | .[1]' <<< "$desktops"
+}
+
+case "${1:-}" in
+  current) current ;;
+  prepare)
+    slug="${2:-}"
+    [[ "$slug" =~ ^[a-z0-9][a-z0-9-]*$ ]] || exit 2
+    label="CTX: $slug"
+    desktops="$(kwin get-property desktops)"
+    jq -e '.type == "a(iss)" and (.data | type == "array")' >/dev/null <<< "$desktops"
+    id="$(find_desktop "$label")"
+    if [[ -z "$id" ]]; then
+      count="$(jq -er '.data | length' <<< "$desktops")"
+      kwin call createDesktop us "$count" "$label" >/dev/null
+      desktops="$(kwin get-property desktops)"
+      id="$(find_desktop "$label")"
+    fi
+    if [[ -z "$id" || "$id" == *$'\n'* ]]; then
+      printf 'ctx: expected one KDE desktop named %s\n' "$label" >&2
+      exit 1
+    fi
+    printf '%s\n' "$id"
+    ;;
+  activate)
+    id="${2:-}"
+    [[ -n "$id" ]] || exit 2
+    if [[ "$(current)" != "$id" ]]; then
+      kwin set-property current s "$id" >/dev/null
+      [[ "$(current)" == "$id" ]]
+    fi
+    ;;
+  *) exit 2 ;;
+esac

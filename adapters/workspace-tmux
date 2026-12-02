@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+action="${1:-}"
+slug="${2:-}"
+[[ "$slug" =~ ^[a-z0-9][a-z0-9-]*$ ]] || exit 2
+session="ctx-$slug"
+socket_name=ctx-workspaces
+
+ctx_tmux() { tmux -L "$socket_name" "$@"; }
+
+ensure_session() {
+  ctx_tmux has-session -t "=$session" 2>/dev/null ||
+    ctx_tmux new-session -d -s "$session" ||
+    ctx_tmux has-session -t "=$session"
+}
+
+attached() {
+  local sessions
+  sessions="$(ctx_tmux list-sessions -F '#{session_name} #{session_attached}')" || return 1
+  local name count
+  while read -r name count; do
+    if [[ "$name" == "$session" && "$count" =~ ^[1-9][0-9]*$ ]]; then
+      return 0
+    fi
+  done <<< "$sessions"
+  return 1
+}
+
+case "$action" in
+  attach)
+    ensure_session
+    if [[ -n "${TMUX:-}" ]]; then
+      if [[ "${TMUX%%,*}" != */"$socket_name" ]]; then
+        printf 'ctx: run ctx terminal outside the other tmux server\n' >&2
+        exit 1
+      fi
+      exec tmux -L "$socket_name" switch-client -t "=$session"
+    fi
+    exec tmux -L "$socket_name" attach-session -t "=$session"
+    ;;
+  prepare) ensure_session ;;
+  present)
+    ensure_session
+    attached && exit 0
+    command -v konsole >/dev/null 2>&1 || exit 1
+    # A new window opens on the just-activated KDE desktop. Do not inherit a
+    # different tmux client's identity from the terminal that invoked ctx.
+    lock_dir="${XDG_CONFIG_HOME:-$HOME/.config}/ctx/state/terminal-launch"
+    (umask 077; mkdir -p -- "$lock_dir")
+    # Keep a launch lock as long as the Konsole process lives. A slow attach
+    # must not cause a second window on the next switch.
+    nohup flock -n -- "$lock_dir/$slug.lock" \
+      env -u TMUX -u TMUX_PANE -u XDG_ACTIVATION_TOKEN -u DESKTOP_STARTUP_ID \
+      konsole --separate -e "$0" attach "$slug" \
+      </dev/null >/dev/null 2>&1 &
+    for _ in {1..20}; do
+      attached && exit 0
+      sleep 0.1
+    done
+    exit 1
+    ;;
+  *) exit 2 ;;
+esac

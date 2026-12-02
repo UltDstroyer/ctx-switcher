@@ -9,6 +9,8 @@ let
     obsidian.enable = lib.mkEnableOption "Obsidian context capture";
     vscode.enable = lib.mkEnableOption "VS Code/VSCodium context capture";
     kde.enable = lib.mkEnableOption "KDE Plasma context capture";
+    kde.workspaceSwitching = lib.mkEnableOption "live KDE virtual desktop switching";
+    terminal.enable = lib.mkEnableOption "persistent tmux context sessions";
   };
 in
 {

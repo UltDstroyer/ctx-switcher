@@ -122,14 +122,31 @@ leave_context() {
 }
 
 switch_context() {
-  local slug="$1" old
+  local slug="$1" old desktop="" previous_desktop=""
   validate_slug "$slug"
   [[ -f "$PROJECT_DIR/$slug.conf" ]] || die "unknown or archived context: $slug"
 
   old="$(current_context || true)"
+  # Prepare the target before leaving the old context. No window moves or
+  # closes here, and a missing KWin session will not interrupt outgoing work.
+  if [[ "${CTX_SKIP_KDE:-0}" != 1 ]] && command -v ctx-workspace-kde >/dev/null 2>&1; then
+    previous_desktop="$(ctx-workspace-kde current 9>&-)" ||
+      die "KDE workspace unavailable; use CTX_SKIP_KDE=1 for a headless switch"
+    desktop="$(ctx-workspace-kde prepare "$slug" 9>&-)" ||
+      die "could not prepare the KDE workspace for $slug"
+  fi
   if [[ "$old" == "$slug" ]]; then
+    if [[ -n "$desktop" ]]; then
+      ctx-workspace-kde activate "$desktop" 9>&- ||
+        die "could not activate the KDE workspace for $slug"
+      present_terminal "$slug"
+    fi
     printf 'Already in %s\n' "$slug"
     return 0
+  fi
+  if command -v ctx-workspace-tmux >/dev/null 2>&1; then
+    ctx-workspace-tmux prepare "$slug" 9>&- ||
+      die "could not prepare the terminal session for $slug"
   fi
 
   # Check the daemon before shutting down the previous context.
@@ -142,6 +159,11 @@ switch_context() {
     stop_monitoring
     die "could not start context monitoring; no context is active"
   fi
+  if [[ -n "$desktop" ]] && ! ctx-workspace-kde activate "$desktop" 9>&-; then
+    ctx-workspace-kde activate "$previous_desktop" 9>&- || true
+    stop_monitoring
+    die "could not activate the KDE workspace for $slug; no context is active"
+  fi
   if ! run_hook "$slug" enter; then
     # A hook may have partially started a service before reporting failure.
     if ! run_hook "$slug" leave; then
@@ -149,10 +171,35 @@ switch_context() {
       die "enter and cleanup failed for $slug; context retained so ctx exit can retry"
     fi
     stop_monitoring
+    if [[ -n "$desktop" ]]; then
+      ctx-workspace-kde activate "$previous_desktop" 9>&- || true
+    fi
     die "enter hook failed for $slug; no context is active"
   fi
   printf '%s\n' "$slug" > "$CURRENT_FILE"
   printf 'Switched to %s\n' "$slug"
+  if [[ -n "$desktop" ]]; then
+    present_terminal "$slug"
+  fi
+}
+
+present_terminal() {
+  if command -v ctx-workspace-tmux >/dev/null 2>&1; then
+    ctx-workspace-tmux present "$1" 9>&- ||
+      printf 'ctx: terminal window did not attach; run ctx terminal to connect\n' >&2
+  fi
+}
+
+cmd_terminal() {
+  local slug="${1:-$(current_context || true)}"
+  [[ "$#" -le 1 && -n "$slug" ]] || die "usage: ctx terminal [context] (default: active context)"
+  validate_slug "$slug"
+  [[ -f "$PROJECT_DIR/$slug.conf" ]] || die "unknown or archived context: $slug"
+  command -v ctx-workspace-tmux >/dev/null 2>&1 ||
+    die "terminal integration is not enabled (programs.contextSwitcher.integrations.terminal.enable)"
+  # Attaching can block for hours. Explicitly release the lifecycle lock.
+  exec 9>&-
+  exec ctx-workspace-tmux attach "$slug"
 }
 
 cmd_service() {
@@ -384,6 +431,7 @@ Long forms:
   ctx show [context]
   ctx edit [context]
   ctx switch <context>
+  ctx terminal [context]                 Attach the context tmux session
   ctx exit
   ctx service <context> <user-service>
   ctx extensions                        List installed extensions
@@ -417,6 +465,10 @@ case "${1:-}" in
   switch|use|s)
     [[ -n "${2:-}" ]] || die "usage: ctx switch <context>"
     switch_context "$2"
+    ;;
+  terminal)
+    shift
+    cmd_terminal "$@"
     ;;
   service)
     shift

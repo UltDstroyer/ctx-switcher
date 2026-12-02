@@ -31,6 +31,8 @@
           adapter-obsidian = adapters.obsidian;
           adapter-vscode = adapters.vscode;
           adapter-kde = adapters.kde;
+          workspace-kde = adapters.workspace-kde;
+          workspace-tmux = adapters.workspace-tmux;
         }
       );
 
@@ -52,6 +54,8 @@
         adapter-obsidian = self.packages.${system}.adapter-obsidian;
         adapter-vscode = self.packages.${system}.adapter-vscode;
         adapter-kde = self.packages.${system}.adapter-kde;
+        workspace-kde = self.packages.${system}.workspace-kde;
+        workspace-tmux = self.packages.${system}.workspace-tmux;
       });
 
       devShells = forAllSystems (

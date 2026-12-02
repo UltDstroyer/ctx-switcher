@@ -47,7 +47,7 @@ _ctx_completion() {
   local first="${COMP_WORDS[1]:-}"
   case "$COMP_CWORD" in
     1)
-      local commands="n new s switch use x exit leave l list d delete rm arc archive unarc unarchive current show edit service extensions a agent"
+      local commands="n new s switch use x exit leave l list d delete rm arc archive unarc unarchive current show edit service terminal extensions a agent"
       local extensions
       extensions="$(_ctx_extensions)"
       COMPREPLY=( $(compgen -W "$commands $extensions" -- "$cur") )
@@ -56,7 +56,7 @@ _ctx_completion() {
   esac
 
   case "$first" in
-    s|switch|use)
+    s|switch|use|terminal)
       COMPREPLY=( $(compgen -W "$(_ctx_active_contexts)" -- "$cur") )
       ;;
     d|delete|rm)
